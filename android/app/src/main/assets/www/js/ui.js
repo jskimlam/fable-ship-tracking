@@ -268,7 +268,7 @@
     if (/^\d{7}$/.test(q)) { addAndRefresh({ name: 'IMO ' + q, imo: q }); return; }   // IMO 번호면 바로 추가
     if (/^\d{9}$/.test(q)) { addAndRefresh({ name: 'MMSI ' + q, mmsi: q }); return; } // MMSI 번호
     if (!B.available && !B.demo) { box.innerHTML = '<div class="empty">선명 검색은 앱에서만 됩니다. IMO 번호를 넣거나 ‘이름만으로 추가’를 눌러 주세요.</div>'; return; }
-    box.innerHTML = '<div class="empty">Wingo 공개 검색을 조회하는 중…</div>';
+    box.innerHTML = '<div class="empty">선박을 검색하는 중…</div>';
     E.searchByName(q).then(function (r) {
       if (!r.ok) { box.innerHTML = '<div class="empty">' + U.esc(B.errorText(r.error)) + '</div>'; return; }
       if (!r.list.length) { box.innerHTML = '<div class="empty">일치하는 선박이 없습니다. 철자를 확인하거나 IMO 번호로 넣어 주세요.</div>'; return; }
@@ -318,7 +318,7 @@
       '<div class="row"><label>화물</label><div class="cargo-pick" id="cargoPick">' + CARGOS.map(function (c) { return '<button type="button" class="' + (v.cargo === c ? 'on' : '') + '">' + c + '</button>'; }).join('') +
       '<input id="cargoFree" type="text" placeholder="기타" value="' + U.esc(CARGOS.indexOf(v.cargo) < 0 ? v.cargo : '') + '" style="max-width:110px" /></div></div>' +
       '<div class="row"><label>레이캔</label><input id="lcStart" type="date" value="' + U.esc(v.laycanStart) + '" /><input id="lcEnd" type="date" value="' + U.esc(v.laycanEnd) + '" /></div>' +
-      '<div class="row"><label>출항지</label><select id="selOrigin">' + portOptions(v.originUser ? v.originPortId : '', '자동 (' + (vw.originText || '미확인') + ({ track: ', 항적 기준', vf: ', VesselFinder 기록', hint: ', 이관값·갱신 전' }[vw.originInfo && vw.originInfo.kind] || '') + ')') + '</select></div>' +
+      '<div class="row"><label>출항지</label><select id="selOrigin">' + portOptions(v.originUser ? v.originPortId : '', '자동 (' + (vw.originText || '미확인') + ({ st: ', Shiptrail 출항 기록', track: ', 항적 기준', vf: ', VesselFinder 기록', hint: ', 이관값·갱신 전' }[vw.originInfo && vw.originInfo.kind] || '') + ')') + '</select></div>' +
       '<div class="row"><label>목적지</label><select id="selDest">' + portOptions(v.destPortId, '자동 (AIS 목적지: ' + ((v.voyage && v.voyage.destText) || '미확인') + ')') + '</select></div>' +
       '<h4>위치 직접 입력</h4>' +
       '<p class="hint">대리점 통보나 Wingo 화면의 좌표를 옮겨 적으면 실측으로 기록됩니다. 예: 33.0287 / 126.6602</p>' +
@@ -399,10 +399,16 @@
     }).join('') || '<div class="hint">등록된 소스가 없습니다.</div>';
     $('settingsBox').innerHTML =
       '<h2>설정</h2>' +
-      '<h4>Wingo 로그인 (정밀 위치에 필요)</h4>' +
-      '<p class="hint">2026-11-16부터 Wingo 는 정밀 위치를 로그인 회원에게만 보여 줍니다. 무료 계정이면 되고, 이메일로 받은 6자리 코드로 로그인합니다(비밀번호 없음). ' +
-      '한 번 로그인하면 약 30일 유지되며, 갱신할 때 그 로그인으로 조회합니다. 이 앱은 이메일·코드를 읽거나 저장하지 않습니다.</p>' +
-      '<div class="row"><button class="btn solid" type="button" id="wingoLogin">Wingo 로그인 열기</button></div>' +
+      '<h4>Wingo API 키 (더 최신 위치)</h4>' +
+      '<p class="hint">Wingo 는 2026-12-05 부터 정밀 위치를 지도 화면이 아니라 키로 쓰는 API 로만 줍니다. wingo-marine.com → API → <b>+ New key</b> 로 만든 키를 붙여 넣으세요. ' +
+      '선박 한 척을 갱신할 때 1크레딧이 들고, 항적을 새로 받을 때만 5크레딧이 더 듭니다. 무료 가입 크레딧 200 은 한 번뿐이며 다 쓰면 Wingo 는 건너뛰고 무료 소스(Shiptrail·VesselFinder)만 씁니다. ' +
+      '키는 이 폰 안에만 저장되고 백업 내보내기에도 들어가지 않습니다.</p>' +
+      '<div class="row"><input id="wingoKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' +
+      (st.wingoKey ? '저장된 키가 있습니다 (바꾸려면 새 키 입력)' : 'Wingo API 키 (X-API-Key)') + '" /></div>' +
+      '<div class="row"><button class="btn solid" type="button" id="wingoKeySave">키 저장</button>' +
+      '<button class="btn ghost" type="button" id="wingoKeyTest">키 확인 (1크레딧)</button>' +
+      '<button class="btn ghost" type="button" id="wingoKeyClear">키 삭제</button></div>' +
+      '<p class="hint">' + (st.wingoKey ? '이 앱이 쓴 크레딧: 약 ' + (st.wingoUsed || 0) + ' (정확한 값은 Wingo 의 API → Usage 탭)' : '키가 없으면 Wingo 는 건너뜁니다.') + '</p>' +
       '<h4>사용자 지정 소스 (추가 교차 확인)</h4>' +
       '<p class="hint">선박 한 척의 위치가 나오는 페이지 주소를 등록하면, 갱신할 때 그 페이지를 직접 열어 좌표·속력·침로를 읽습니다. ' +
       '주소에서 선박마다 달라지는 부분은 {IMO} {MMSI} {NAME} {CALLSIGN} 으로 바꿔 넣으세요. ' +
@@ -411,8 +417,9 @@
       '<div class="row"><input id="csName" type="text" placeholder="이름 (예: Wingo)" style="max-width:140px" /><input id="csUrl" type="url" placeholder="https://…/{IMO}" /></div>' +
       '<div class="row"><button class="btn ghost" type="button" id="csAdd">소스 추가</button></div>' +
       '<h4>기본 조회 소스</h4>' +
-      '<p class="hint">① Wingo Marine 공개 선박 페이지(정밀 좌표·24시간 항적·속력·목적지, 로그인 불필요) ② VesselFinder 상세(직전 항만·출항 시각·AIS ETA 보충) ③ 여수항도선사회 도선예보(목적지가 여수·광양일 때). ' +
-      '모두 갱신 버튼을 눌렀을 때만 페이지를 직접 열어 읽으며, API 키나 상시 수신은 없습니다. Wingo 에 로그인해 두면(선택) 위성 조회 같은 계정 기능도 같은 세션으로 쓸 수 있습니다.</p>' +
+      '<p class="hint">① Shiptrail(무료·키 없음: 위치·24시간 항적·직전 출항항과 출항 시각·목적지·ETA, 연안 수신이라 먼 바다에서는 끊김) ② Wingo API(키를 넣었을 때: 더 최신 위치) ' +
+      '③ VesselFinder 상세(직전 항만·출항 시각·AIS ETA 보충) ④ 여수항도선사회 도선예보(목적지가 여수·광양일 때). ' +
+      '모두 갱신 버튼을 눌렀을 때만 읽으며 상시 수신은 없습니다. 위치는 소스별로 모아 두고 수신 시각이 가장 최신인 값을 현재 위치로 씁니다.</p>' +
       '<div class="row"><button class="btn ghost" type="button" id="openPortmis">PORT-MIS 선박입출항현황 열기</button></div>' +
       '<h4>백업</h4>' +
       '<textarea id="bkText" placeholder="내보내기를 누르면 여기에 표시됩니다. 다른 기기에서 붙여 넣고 가져오기를 누르세요."></textarea>' +
@@ -444,7 +451,28 @@
       if (c) B.openBrowser(v ? P.fillTemplate(c.url, v) : c.url.replace(/\{[A-Z]+\}/gi, ''), c.name);
       return;
     }
-    if (t.id === 'wingoLogin') { B.openBrowser(P.WINGO + '/login', 'Wingo Marine 로그인'); return; }
+    if (t.id === 'wingoKeySave') {
+      var key = $('wingoKey').value.trim();
+      if (!key) { toast('키를 입력해 주세요.'); return; }
+      if (key !== st.wingoKey) st.wingoUsed = 0;       // 새 키면 사용량 집계를 처음부터
+      st.wingoKey = key;
+      S.save(); openSettings();
+      toast('키를 저장했습니다. ‘키 확인’으로 한 번 시험해 보세요.');
+      return;
+    }
+    if (t.id === 'wingoKeyClear') { st.wingoKey = ''; st.wingoUsed = 0; S.save(); openSettings(); toast('키를 삭제했습니다.'); return; }
+    if (t.id === 'wingoKeyTest') {
+      var sel = S.selected();
+      if (!st.wingoKey) { toast('먼저 키를 저장해 주세요.'); return; }
+      if (!sel) { toast('시험할 선박이 없습니다.'); return; }
+      t.disabled = true; t.textContent = '확인 중…';    // 크레딧이 드는 호출이라 연타를 막는다
+      E.wingoCheck(sel).then(function (r) {
+        toast(r.text);
+        openSettings();
+        if (r.ok) renderAll({ fit: true });
+      });
+      return;
+    }
     if (t.id === 'openPortmis') { B.openBrowser('https://new.portmis.go.kr/portmis/websquare/websquare.jsp?w2xPath=/portmis/w2/main/index.xml&page=/portmis/w2/sp/vssl/vsch/UI-PM-SP-104-02.xml&menuId=1319&menuCd=M0182', 'PORT-MIS 선박입출항현황'); return; }
     if (t.id === 'bkExport') { $('bkText').value = S.exportJson(); $('bkText').select(); toast('전체 내용을 복사해 보관하세요.'); return; }
     if (t.id === 'bkImport') {

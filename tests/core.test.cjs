@@ -226,31 +226,218 @@ test('브리핑: 질문 의도를 구분해 답한다', () => {
   assert.match(BR.answer('ㅁㄴㅇㄹ', vw).text, /위치|ETA|속력/);  // 모르는 질문에는 물어볼 수 있는 것을 안내
 });
 
-test('GOLDEN HANA 사례: 항적의 정박 지점으로 출항지를 잡고, 실측점은 우회 없이 잇는다', async () => {
+// Date.now 를 고정해 실행 (수신 경과 시간에 따라 갈리는 판단을 날짜와 무관하게 검사하려고)
+async function withNow(ts, fn) {
+  const real = Date.now;
+  Date.now = () => ts;
+  try { return await fn(); } finally { Date.now = real; }
+}
+const NOW_D = Date.UTC(2026, 11, 5, 10, 30);            // 2026-12-05 19:30 KST
+
+test('GOLDEN HANA 사례: 항적의 정박 지점으로 출항지를 잡고, 실측점은 우회 없이 잇는다 (Wingo API 항적)', async () => {
   const NOW_G = Date.UTC(2026, 10, 11, 11, 43);
-  const wingo = { title: 'GOLDEN HANA — Position, MMSI 441428000 | Wingo Marine', url: 'x',
-    map: JSON.stringify({ kind: 'vessel', position: [33.746395, 131.73123], rotation: 334,
-      track: [[33.27757, 131.65543], [33.27769, 131.65561], [33.27825, 131.65584], [33.2793, 131.65515], [33.2679, 131.68169],
-        [33.26767, 131.68163], [33.43892, 131.83287], [33.55421, 131.84966], [33.7464, 131.73123], [33.7464, 131.73123]] }),
-    text: 'GOLDEN HANA\nIMO 9473664\nMMSI 441428000\nLast seen\n1 h ago\nVoyage\nDestination\nUlsan, South Korea\nAIS: KR USN / WM\nSpeed\n11.1 kn\nCourse\n332°\nHeading\n334°\nPosition\n33.7464° N, 131.7312° E\nLast report\n11 Nov 2026, 10:14 UTC\nNot broadcast: ETA.\nAbout GOLDEN HANA\n' };
+  const trk = [[33.27757, 131.65543], [33.27769, 131.65561], [33.27825, 131.65584], [33.2793, 131.65515], [33.2679, 131.68169],
+    [33.26767, 131.68163], [33.43892, 131.83287], [33.55421, 131.84966], [33.7464, 131.73123]];
+  const end = Date.UTC(2026, 10, 11, 10, 14);
+  const api = [
+    { match: 'wingo-marine.com/api/public/v1/vessels/441428000/track', data: { status: 200, data: trk.map((q, i) => ({
+      lat: q[0], lon: q[1], sog: 8, cog: 20, ts: new Date(end - (trk.length - i) * 2 * 36e5).toISOString() })) } },
+    { match: 'wingo-marine.com/api/public/v1/vessels/441428000', data: { status: 200, data: {
+      mmsi: 441428000, imo: 9473664, name: 'GOLDEN HANA', callsign: 'DSPR5', category: 'tanker', lat: 33.746395, lon: 131.73123, sog: 11.1, cog: 332,
+      heading: 334, navStatus: 0, destination: 'KR USN', eta: null, positionTs: new Date(end).toISOString(), positionAccuracyM: 20, unverified: false,
+      dimA: 70, dimB: 19, dimC: 7, dimD: 8, draught: 4.5 } } }];
   const saved = globalThis.FST_DEMO;
   const B = globalThis.FST.Bridge, demoWas = B.demo;
-  globalThis.FST_DEMO = [{ match: 'wingo-marine.com/ship/', data: wingo }];
+  globalThis.FST_DEMO = api;
   B.demo = true;
   try {
-    const v = S.newVessel({ name: 'GOLDEN HANA', imo: '9473664' });
-    v.mmsi = '441428000';
-    v.voyage = { lastPortText: 'Ulsan, Korea', atdTs: Date.UTC(2026, 10, 7, 23, 24) }; // VF 의 오래된 직전 항만 기록
-    await E.refreshVessel(v);
-    const vw = E.view(v, NOW_G);
-    assert.equal(vw.origin.id, 'oita');                    // 항적상 정박 지점 = 오이타
-    assert.equal(vw.originInfo.kind, 'track');
-    assert.equal(vw.fix.timeAssumed, undefined);           // 최신 실측은 수신 시각이 확실한 값
-    assert.equal(vw.fix.t, Date.UTC(2026, 10, 11, 10, 14));
-    for (const q of vw.pastTrack) assert.ok(q[0] < 33.76 && q[1] > 131.6, '실측 항적이 엉뚱한 곳으로 튐: ' + q); // 스오나다 노드로 꺾이지 않음
-    assert.ok(U.pathNm(vw.pastEst) < 5);                   // 울산발 274해리 추정선이 사라짐
-    assert.ok(vw.progress > 0.15 && vw.progress < 0.4);
+    await withNow(NOW_G, async () => {
+      S.load();
+      S.get().settings.wingoKey = 'TESTKEY';
+      const v = S.newVessel({ name: 'GOLDEN HANA', imo: '9473664' });
+      v.mmsi = '441428000';
+      v.voyage = { lastPortText: 'Ulsan, Korea', atdTs: Date.UTC(2026, 10, 7, 23, 24) }; // VF 의 오래된 직전 항만 기록
+      await E.refreshVessel(v);
+      const vw = E.view(v, NOW_G);
+      assert.equal(vw.origin.id, 'oita');                    // 항적상 정박 지점 = 오이타
+      assert.equal(vw.originInfo.kind, 'track');
+      assert.equal(vw.fix.timeAssumed, undefined);           // 최신 실측은 수신 시각이 확실한 값
+      assert.equal(vw.fix.t, end);
+      assert.equal(vw.fix.src, 'wingo');
+      for (const q of vw.pastTrack) assert.ok(q[0] < 33.76 && q[1] > 131.6, '실측 항적이 엉뚱한 곳으로 튐: ' + q); // 스오나다 노드로 꺾이지 않음
+      assert.ok(U.pathNm(vw.pastEst) < 5);                   // 울산발 274해리 추정선이 사라짐
+      assert.ok(vw.progress > 0.15 && vw.progress < 0.4);
+      S.get().settings.wingoKey = '';
+    });
   } finally { globalThis.FST_DEMO = saved; B.demo = demoWas; }
+});
+
+test('Shiptrail 선박 응답: 위치·직전 출항항·항적을 읽고, 수신이 끊긴 배도 마지막 값을 돌려준다', () => {
+  const g = P.parseShiptrailShip(demo('shiptrail.io/agents?fst=ship-441428000'), NOW_D);
+  assert.equal(g.ok, true);
+  assert.ok(Math.abs(g.lat - 22.537483) < 1e-6 && Math.abs(g.lon - 120.302277) < 1e-6);
+  assert.equal(g.posTs, Date.parse('2026-12-05T10:18:52.000Z'));
+  assert.equal(g.sog, 2.2);
+  assert.equal(g.cog, 138.7);
+  assert.equal(g.destText, 'OPEN SEA');
+  assert.equal(g.fromText, 'Kaohsiung, Taiwan');
+  assert.equal(g.fromTs, Date.parse('2026-12-05T07:12:39.000Z'));
+  assert.equal(g.draught, 4.5);
+  assert.equal(g.onMap, true);
+  assert.equal(g.track.length, 6);
+  assert.ok(g.track.every((q, i, a) => i === 0 || a[i - 1].t < q.t));            // 시간순
+  const s = P.parseShiptrailShip(demo('shiptrail.io/agents?fst=ship-440213000'), NOW_D);
+  assert.equal(s.ok, true);
+  assert.equal(s.onMap, false);                                                   // 수신권 밖: 오래된 기록
+  assert.equal(s.posTs, Date.parse('2026-11-19T05:03:00.000Z'));
+  assert.equal(s.destText, 'Ulsan, South Korea');
+  assert.equal(s.etaPassed, true);
+  assert.equal(s.fromText, '');
+  assert.equal(s.track.length, 0);
+  assert.equal(P.parseShiptrailShip({ title: 'Just a moment...' }, NOW_D).error, 'challenge');
+  assert.equal(P.parseShiptrailShip({ title: 'x', ship: null }, NOW_D).error, 'notfound');
+  assert.equal(P.parseShiptrailShip({ title: 'x', ship: { mmsi: 1 } }, NOW_D).error, 'nopos');
+  assert.equal(P.parseShiptrailShip({ title: 'x', error: 'fetch' }, NOW_D).error, 'fetch');
+});
+
+test('Shiptrail 검색: 정확히 일치한 것이 앞, 요트는 sailing 으로 분류', () => {
+  const r = P.parseShiptrailSearch(demo('shiptrail.io/agents?fst=find-'));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.list.map((x) => x.name), ['GOLDEN HANA', 'GOLDEN HOPE', 'GOLDEN SKY HANA']);
+  assert.equal(r.list[0].category, 'tanker');
+  assert.equal(r.list[0].imo, '9473664');
+  assert.equal(r.list[1].category, 'sailing');
+  assert.equal(r.list[2].nearMatch, true);
+  assert.equal(P.parseShiptrailSearch({ title: 'x', found: {} }).error, 'layout');
+});
+
+test('Wingo API 응답 해석: 위치·시각·목적지·제원을 읽고, 위치가 없거나 값이 이상하면 지어내지 않는다', () => {
+  const d = P.parseWingoApiVessel(globalThis.FST_DEMO.find((x) => x.match === 'wingo-marine.com/api/public/v1/vessels/440213000').data.data, NOW_D);
+  assert.equal(d.ok, true);
+  assert.equal(d.lat, 31.95); assert.equal(d.lon, 124.0);
+  assert.equal(d.sog, 11.2); assert.equal(d.cog, 75);
+  assert.equal(d.posTs, Date.parse('2026-12-05T09:47:54.000Z'));
+  assert.equal(d.destText, 'KR GWY');
+  assert.equal(d.etaTs, Date.parse('2026-12-08T03:00:00.000Z'));
+  assert.equal(d.draught, 4.2);
+  assert.equal(d.loa, 92); assert.equal(d.beam, 14);
+  assert.equal(d.accuracyM, 30);
+  assert.equal(d.mmsi, '440213000'); assert.equal(d.imo, '9288007');
+  assert.equal(P.parseWingoApiVessel({ lat: null, lon: null }, NOW_D).error, 'nopos');
+  assert.equal(P.parseWingoApiVessel({ lat: 95, lon: 10 }, NOW_D).error, 'nopos');
+  assert.equal(P.parseWingoApiVessel('x', NOW_D).error, 'badjson');
+  const odd = P.parseWingoApiVessel({ lat: 10, lon: 20, cog: 511, heading: 511, draught: 0, positionTs: '2027-01-01T00:00:00Z' }, NOW_D);
+  assert.equal(odd.cog, null); assert.equal(odd.heading, null); assert.equal(odd.draught, null);
+  assert.equal(odd.posTs, NOW_D);                                                  // 미래 시각은 지금으로 제한
+  const tr = P.parseWingoApiTrack([{ lat: 1, lon: 2, ts: '2026-12-05T02:00:00Z' }, { lat: 1, lon: 2, ts: 'bad' }, { lat: 'x', lon: 2, ts: '2026-12-05T01:00:00Z' }, { lat: 3, lon: 4, sog: 5, cog: 6, ts: '2026-12-05T01:00:00Z' }]);
+  assert.equal(tr.length, 2);
+  assert.equal(tr[0].lat, 3);                                                      // 시간순 정렬, 잘못된 점 제외
+  assert.deepEqual(P.parseWingoApiTrack(null), []);
+});
+
+test('갱신: 수신 시각이 가장 최신인 소스가 위치와 항차 값을 차지한다 (Wingo 최신 · Shiptrail 오래됨 · VesselFinder 4일 전)', async () => {
+  const B = globalThis.FST.Bridge, demoWas = B.demo;
+  B.demo = true;
+  try {
+    await withNow(NOW_D, async () => {
+      S.load();
+      const st = S.get().settings;
+      st.wingoKey = 'TESTKEY'; st.wingoUsed = 0;
+      const v = S.newVessel({ name: 'SUNRISE SAMBU', imo: '9288007' });
+      v.mmsi = '440213000';
+      await E.refreshVessel(v);
+      const vw = E.view(v, NOW_D);
+      assert.equal(vw.fix.src, 'wingo');                                          // 가장 최신 실측
+      assert.equal(vw.fix.t, Date.parse('2026-12-05T09:47:54.000Z'));
+      assert.equal(v.voyage.destText, 'KR GWY');                                  // 오래된 Shiptrail(울산)·VF(여수) 값이 덮지 않는다
+      assert.equal(v.voyage.etaTs, Date.parse('2026-12-08T03:00:00.000Z'));
+      assert.equal(v.voyage.draught, 4.2);
+      assert.equal(st.wingoUsed, 6);                                              // 상세 1 + 항적 5 (Shiptrail 항적이 없는 배만)
+      assert.ok(v.fixes.some((f) => f.src === 'shiptrail'));                      // 오래된 Shiptrail 실측은 기록으로만 남는다
+      assert.equal(v.src.shiptrail.ok, true);
+      assert.equal(v.src.wingo.ok, true);
+      assert.equal(vw.fresh, 'fresh');
+      assert.equal(vw.pastGap, true);                                             // 16일 전 기록은 이번 항적 선에서 제외
+      assert.ok(vw.pastTrack.length >= 2 && vw.pastTrack.every((q) => q[0] < 32.1));
+      // 같은 날 두 번째 갱신: 항적은 24시간 안에 이미 받았으니 상세 1크레딧만
+      await E.refreshVessel(v);
+      assert.equal(st.wingoUsed, 7);
+      st.wingoKey = ''; st.wingoUsed = 0;
+    });
+  } finally { B.demo = demoWas; }
+});
+
+test('갱신: Wingo 키가 없거나 크레딧 소진·키 오류여도 무료 소스로 계속하고, 크레딧을 쓰지 않는다', async () => {
+  const B = globalThis.FST.Bridge, demoWas = B.demo;
+  B.demo = true;
+  try {
+    await withNow(NOW_D, async () => {
+      S.load();
+      const st = S.get().settings;
+      st.wingoUsed = 0;
+      const run = async (mmsi, key) => {
+        st.wingoKey = key;
+        const v = S.newVessel({ name: 'T' + mmsi });
+        v.mmsi = mmsi;
+        await E.refreshVessel(v);
+        return v;
+      };
+      assert.equal((await run('441428000', '')).src.wingo.error, 'nokey');
+      const gh = await run('441428000', '');
+      assert.equal(gh.src.shiptrail.ok, true);                                    // 키가 없어도 Shiptrail 로 위치가 잡힌다
+      assert.equal(E.view(gh, NOW_D).fix.src, 'shiptrail');
+      assert.equal(E.originInfo(gh).kind, 'st');                                  // 출항지는 Shiptrail 출항 기록 (가오슝, 실제 시각)
+      assert.equal(E.originInfo(gh).port.id, 'kaohsiung');
+      assert.equal(E.originInfo(gh).ts, Date.parse('2026-12-05T07:12:39.000Z'));
+      assert.equal((await run('999999999', 'TESTKEY')).src.wingo.error, 'credits');
+      assert.equal((await run('888888888', 'BADKEY')).src.wingo.error, 'badkey');
+      assert.equal(st.wingoUsed, 0);
+      assert.match(globalThis.FST.Bridge.errorText('credits'), /크레딧/);
+      st.wingoKey = '';
+    });
+  } finally { B.demo = demoWas; }
+});
+
+test('출항지: Shiptrail 출항 기록은 VF 출항 시각이 더 최근이거나 수신이 오래됐으면 쓰지 않는다', () => {
+  const v = S.newVessel({ name: 'ORIGIN TEST' });
+  v.fixes.push({ t: NOW_D - 36e5, lat: 22.5, lon: 120.3, sog: 5, cog: 100, src: 'shiptrail' });
+  v.voyage = { stFrom: { text: 'Kaohsiung, Taiwan', ts: NOW_D - 4 * 36e5 }, stPosTs: NOW_D - 36e5 };
+  assert.equal(E.originInfo(v).kind, 'st');
+  assert.equal(E.originInfo(v).port.id, 'kaohsiung');
+  v.voyage.lastPortText = 'Zhangjiagang, China'; v.voyage.atdTs = NOW_D - 2 * 36e5;   // VF 출항이 더 최근 → 다른 항차
+  assert.equal(E.originInfo(v).kind, 'vf');
+  v.voyage.lastPortText = ''; v.voyage.atdTs = null;
+  v.voyage.stPosTs = NOW_D - 30 * 36e5;                                                // 다른 소스 실측이 더 최신(Shiptrail 은 30시간 전 수신)
+  assert.notEqual(E.originInfo(v) && E.originInfo(v).kind, 'st');
+});
+
+test('선명 검색: Shiptrail 에서 결과가 나오면 거기서 멈추고, 못 찾으면 Wingo 공개 검색으로 넘어간다', async () => {
+  const B = globalThis.FST.Bridge, demoWas = B.demo, saved = globalThis.FST_DEMO;
+  B.demo = true;
+  try {
+    const r = await E.searchByName('GOLDEN');
+    assert.equal(r.ok, true);
+    assert.equal(r.src, 'shiptrail');
+    assert.equal(r.list[0].name, 'GOLDEN HANA');
+    globalThis.FST_DEMO = saved.filter((d) => d.match.includes('seo/search'));             // Shiptrail 응답이 없는 상황
+    const r2 = await E.searchByName('SAMBU');
+    assert.equal(r2.ok, true);
+    assert.equal(r2.src, 'wingo');
+    assert.ok(r2.list.length >= 1);
+  } finally { globalThis.FST_DEMO = saved; B.demo = demoWas; }
+});
+
+test('백업 내보내기에는 API 키가 들어가지 않고, 가져와도 지금 넣어 둔 키가 유지된다', () => {
+  globalThis.localStorage = { _: {}, getItem(k) { return this._[k] || null; }, setItem(k, v) { this._[k] = v; } };
+  S.load();
+  const st = S.get().settings;
+  st.wingoKey = 'SECRET-KEY-123'; st.wingoUsed = 7;
+  const txt = S.exportJson();
+  assert.ok(!txt.includes('SECRET-KEY-123'));
+  S.importJson(txt);
+  assert.equal(S.get().settings.wingoKey, 'SECRET-KEY-123');
+  assert.equal(S.get().settings.wingoUsed, 7);
+  S.get().settings.wingoKey = '';
 });
 
 test('VF 직전 항만이 목적지와 같고 배가 멀리 있으면 출항지를 의심 처리한다', () => {
