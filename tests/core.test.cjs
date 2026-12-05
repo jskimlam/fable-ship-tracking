@@ -199,6 +199,22 @@ test('항차 계산: 실측과 추정을 구분하고 ETA 우선순위를 지킨
   // 도선예보가 생기면 그것이 대표 ETA
   v.pilotRows = [{ ts: NOW + 20 * 36e5, kind: 'B', spec: '예보', from: 'WA-W', to: 'GSP-7', pob: '14:30', date: '20261112' }];
   assert.equal(E.view(v, NOW).eta.kind, 'pilot');
+  // 목적지가 여수·광양이 아니면 남아 있던 도선 일정은 무시
+  v.destPortId = 'ulsan';
+  const vu = E.view(v, NOW);
+  assert.notEqual(vu.eta && vu.eta.kind, 'pilot');
+  assert.equal(vu.pilotRows.length, 0);
+  assert.equal(vu.pilotNext, null);
+  v.destPortId = 'yeosu';
+  // 도선 예보표(3일)에 닿기엔 너무 먼 배(500해리 초과)는 도선 일정을 쓰지 않음
+  const far = S.newVessel({ name: 'FAR SHIP', imo: '7654321' });
+  far.destPortId = 'yeosu'; far.originPortId = 'anping'; far.originUser = true;
+  far.fixes.push({ t: NOW - 36e5, lat: 22.0, lon: 120.0, sog: 12, cog: 40, src: 'manual' });
+  far.pilotRows = v.pilotRows.slice();
+  const vf = E.view(far, NOW);
+  assert.ok(vf.remainNm > E.PILOT_MAX_NM);
+  assert.notEqual(vf.eta && vf.eta.kind, 'pilot');
+  assert.equal(vf.pilotRows.length, 0);
   // 레이캔 초과 경고
   v.laycanEnd = '2026-11-11';
   assert.equal(E.view(v, NOW).laycan.level, 'late');
@@ -363,6 +379,23 @@ test('갱신: 수신 시각이 가장 최신인 소스가 위치와 항차 값�
       await E.refreshVessel(v);
       assert.equal(st.wingoUsed, 7);
       st.wingoKey = ''; st.wingoUsed = 0;
+    });
+  } finally { B.demo = demoWas; }
+});
+
+test('갱신: 목적지가 여수·광양이 아니면 저장돼 있던 도선 일정을 지운다', async () => {
+  const B = globalThis.FST.Bridge, demoWas = B.demo;
+  B.demo = true;
+  try {
+    await withNow(NOW_D, async () => {
+      S.load();
+      const v = S.newVessel({ name: 'SUNRISE SAMBU', imo: '9288007' });
+      v.mmsi = '440213000';
+      v.destPortId = 'ulsan';                                                     // 사용자가 울산으로 지정
+      v.pilotRows = [{ ts: NOW_D + 20 * 36e5, kind: 'B', spec: '예보', pob: '14:30', date: '20261206' }];
+      await E.refreshVessel(v);
+      assert.equal(v.pilotRows.length, 0);
+      assert.notEqual(E.view(v, NOW_D).eta && E.view(v, NOW_D).eta.kind, 'pilot');
     });
   } finally { B.demo = demoWas; }
 });
