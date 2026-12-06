@@ -206,10 +206,10 @@ test('항차 계산: 실측과 추정을 구분하고 ETA 우선순위를 지킨
   assert.equal(vu.pilotRows.length, 0);
   assert.equal(vu.pilotNext, null);
   v.destPortId = 'yeosu';
-  // 도선 예보표(3일)에 닿기엔 너무 먼 배(500해리 초과)는 도선 일정을 쓰지 않음
+  // 도선 예보표(3일)에 닿기엔 너무 먼 배(1000해리 초과)는 도선 일정을 쓰지 않음
   const far = S.newVessel({ name: 'FAR SHIP', imo: '7654321' });
   far.destPortId = 'yeosu'; far.originPortId = 'anping'; far.originUser = true;
-  far.fixes.push({ t: NOW - 36e5, lat: 22.0, lon: 120.0, sog: 12, cog: 40, src: 'manual' });
+  far.fixes.push({ t: NOW - 36e5, lat: 10.0, lon: 110.0, sog: 12, cog: 40, src: 'manual' });
   far.pilotRows = v.pilotRows.slice();
   const vf = E.view(far, NOW);
   assert.ok(vf.remainNm > E.PILOT_MAX_NM);
@@ -505,4 +505,57 @@ test('시각 유틸: 한국 시간 변환', () => {
   assert.equal(U.fmtKst(Date.UTC(2026, 10, 11, 21, 0)), '11/12(목) 06:00');
   assert.equal(U.kstYmd(Date.UTC(2026, 10, 11, 16, 0), 0), '20261112');
   assert.equal(U.kstToTs(2026, 11, 12, 19, 30), Date.UTC(2026, 10, 12, 10, 30));
+});
+
+
+test('목적지: 사용자 지정이 없으면 도선예보에 올라온 배는 여수·광양, 그 외는 AIS 목적지를 따른다', () => {
+  S.load();
+  const v = S.newVessel({ name: 'AUTO SHIP', imo: '1111111' });
+  v.voyage = { destText: 'KR PTK', posTs: NOW };
+  assert.equal(E.destPort(v, NOW).id, 'pyeongtaek');                              // AIS 목적지(평택)
+  v.pilotRows = [{ ts: NOW + 20 * 36e5, kind: 'B', spec: '예보', pob: '14:30', date: '20261112' }];
+  assert.equal(E.destPort(v, NOW).id, 'yeosu');                                   // 도선사회가 배정한 일정이 있으면 여수·광양
+  v.destPortId = 'ulsan';
+  assert.equal(E.destPort(v, NOW).id, 'ulsan');                                   // 사용자가 지정하면 그것이 우선
+  assert.equal(E.destConflict(v).ais.id, 'pyeongtaek');                           // 지정(울산)과 AIS(평택)가 다르면 경고 대상
+  S.get().vessels.push(v);
+  assert.ok(E.resetDestAuto() >= 1);
+  assert.equal(v.destPortId, '');
+});
+
+test('기본 선박 목록은 목적지를 지정하지 않고 AIS 를 따른다', () => {
+  globalThis.localStorage = { _: {}, getItem(k) { return this._[k] || null; }, setItem(k, v) { this._[k] = v; } };
+  S.load();
+  S.get().vessels.forEach((x) => assert.equal(x.destPortId, '', x.name));
+});
+
+test('낡은 AIS ETA: 출항 이전이거나 3일 넘게 지난 값은 쓰지 않고 목적지·ETA 를 다른 소스 값으로 대체', () => {
+  const NOWX = Date.UTC(2026, 11, 6, 9, 0);
+  const v = S.newVessel({ name: 'STALE SHIP', imo: '2222222' });
+  v.voyage = { destText: 'KR GWY', etaTs: Date.UTC(2026, 8, 27, 5, 0), etaKind: 'ETA', posTs: NOWX - 36e5, atdTs: Date.UTC(2026, 11, 1, 6, 20) };
+  v.fixes.push({ t: NOWX - 36e5, lat: 30.489, lon: 121.76, sog: 10.6, cog: 84, src: 'wingo' });
+  const vw = E.view(v, NOWX);
+  assert.equal(vw.etaAis, null);                                                  // 9/27 은 대표 ETA 에 쓰지 않음
+  assert.equal(vw.etaAisStale, Date.UTC(2026, 8, 27, 5, 0));                      // 화면에는 '낡은 값'으로만 알림
+  assert.ok(E.etaStale({ atdTs: Date.UTC(2026, 11, 1) }, Date.UTC(2026, 11, 0, 12), NOWX));   // 출항 이전
+  assert.ok(!E.etaStale({}, NOWX + 2 * 864e5, NOWX));                              // 앞으로의 ETA 는 정상
+  assert.ok(!E.etaStale({}, NOWX - 864e5, NOWX));                                  // 하루 지난 ETA 는 아직 '지연'으로 표시
+});
+
+test('항해정보 합치기: 위치가 더 최신인 소스의 목적지·ETA 가 낡았으면 다른 소스의 유효한 값을 쓴다', async () => {
+  await withNow(Date.UTC(2026, 11, 6, 9, 20), async () => {
+    const v = S.newVessel({ name: 'SUNRISE SAMBU', imo: '9288007' });
+    // Wingo: 위치는 가장 최신이지만 항해정보(KR GWY, 9/27)는 선원이 갱신하지 않은 값
+    E._applyVoyage(v, { posTs: Date.UTC(2026, 11, 6, 9, 8), destText: 'KR GWY', etaTs: Date.UTC(2026, 8, 27, 5, 0), draught: 4.2, sog: 10.6, cog: 84 });
+    assert.equal(v.voyage.destText || '', '');                                       // 낡은 목적지·ETA 는 함께 버린다
+    assert.equal(v.voyage.etaTs || null, null);
+    assert.equal(v.voyage.staleEtaTs, Date.UTC(2026, 8, 27, 5, 0));
+    assert.equal(v.voyage.sog, 10.6);                                                // 속력 등은 그대로 반영
+    // VesselFinder: 위치는 오래됐지만 항해정보는 유효
+    E._applyVoyage(v, { posTs: Date.UTC(2026, 11, 1, 6, 20), destText: 'Pyeongtaek, Korea', etaTs: Date.UTC(2026, 11, 8, 8, 0), draught: 6.0 });
+    assert.equal(v.voyage.destText, 'Pyeongtaek, Korea');
+    assert.equal(v.voyage.etaTs, Date.UTC(2026, 11, 8, 8, 0));
+    assert.equal(v.voyage.staleEtaTs, null);
+    assert.equal(E.destPort(v, Date.now()).id, 'pyeongtaek');
+  });
 });

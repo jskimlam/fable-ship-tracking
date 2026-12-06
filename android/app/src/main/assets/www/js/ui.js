@@ -84,7 +84,7 @@
 
     var etaK = vw.eta
       ? kpi(vw.eta.label, U.fmtKst(vw.eta.ts), U.remain(vw.eta.ts, vw.now), (vw.laycan && vw.laycan.level === 'late') ? 'warn' : vw.eta.kind === 'calc' ? 'est' : '')
-      : kpi('ETA', '미확인', '목적지·위치 필요', '');
+      : kpi('ETA', '확인 불가', vw.etaAisStale ? 'AIS ETA ' + U.fmtKst(vw.etaAisStale) + ' 는 오래된 값' : '목적지·위치 필요', vw.etaAisStale ? 'warn' : '');
     var remK = vw.remainNm != null ? kpi('남은 항정', U.num(vw.remainNm, 0) + ' 해리', vw.progress != null ? '진행 ' + Math.round(vw.progress * 100) + '%' : '', vw.dr ? 'est' : '') : kpi('남은 항정', '-', '', '');
     var spdK = vw.sog != null ? kpi('속력·침로', U.num(vw.sog, 1) + ' 노트', vw.cog != null ? Math.round(vw.cog) + '° ' + U.compassKo(vw.cog) : '', '') : kpi('속력·침로', '-', '', '');
     var fixK = vw.fix ? kpi('마지막 실측', U.ago(vw.fix.t, vw.now), E.srcName(vw.fix.src), vw.fresh === 'stale' ? 'warn' : '') : kpi('마지막 실측', '없음', vw.coarse ? '개략 위치만 있음' : '갱신 필요', 'warn');
@@ -409,6 +409,9 @@
       '<button class="btn ghost" type="button" id="wingoKeyTest">키 확인 (1크레딧)</button>' +
       '<button class="btn ghost" type="button" id="wingoKeyClear">키 삭제</button></div>' +
       '<p class="hint">' + (st.wingoKey ? '이 앱이 쓴 크레딧: 약 ' + (st.wingoUsed || 0) + ' (정확한 값은 Wingo 의 API → Usage 탭)' : '키가 없으면 Wingo 는 건너뜁니다.') + '</p>' +
+      '<h4>목적지</h4>' +
+      '<p class="hint">목적지는 기본적으로 AIS 에 선원이 입력한 값을 따라갑니다. 여수 도선예보에 올라온 배는 여수·광양으로 봅니다. 예전에 직접 지정해 둔 목적지를 모두 ‘자동’으로 되돌리려면 아래 버튼을 누르세요.</p>' +
+      '<div class="row"><button class="btn ghost" type="button" id="destAutoAll">모든 선박 목적지를 자동으로</button></div>' +
       '<h4>사용자 지정 소스 (추가 교차 확인)</h4>' +
       '<p class="hint">선박 한 척의 위치가 나오는 페이지 주소를 등록하면, 갱신할 때 그 페이지를 직접 열어 좌표·속력·침로를 읽습니다. ' +
       '주소에서 선박마다 달라지는 부분은 {IMO} {MMSI} {NAME} {CALLSIGN} 으로 바꿔 넣으세요. ' +
@@ -460,6 +463,7 @@
       toast('키를 저장했습니다. ‘키 확인’으로 한 번 시험해 보세요.');
       return;
     }
+    if (t.id === 'destAutoAll') { var n = E.resetDestAuto(); renderAll({ fit: true }); openSettings(); toast(n ? n + '척의 목적지를 자동으로 바꿨습니다.' : '이미 모두 자동입니다.'); return; }
     if (t.id === 'wingoKeyClear') { st.wingoKey = ''; st.wingoUsed = 0; S.save(); openSettings(); toast('키를 삭제했습니다.'); return; }
     if (t.id === 'wingoKeyTest') {
       var sel = S.selected();
