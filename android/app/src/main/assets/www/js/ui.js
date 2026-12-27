@@ -318,7 +318,7 @@
       '<div class="row"><label>화물</label><div class="cargo-pick" id="cargoPick">' + CARGOS.map(function (c) { return '<button type="button" class="' + (v.cargo === c ? 'on' : '') + '">' + c + '</button>'; }).join('') +
       '<input id="cargoFree" type="text" placeholder="기타" value="' + U.esc(CARGOS.indexOf(v.cargo) < 0 ? v.cargo : '') + '" style="max-width:110px" /></div></div>' +
       '<div class="row"><label>레이캔</label><input id="lcStart" type="date" value="' + U.esc(v.laycanStart) + '" /><input id="lcEnd" type="date" value="' + U.esc(v.laycanEnd) + '" /></div>' +
-      '<div class="row"><label>출항지</label><select id="selOrigin">' + portOptions(v.originUser ? v.originPortId : '', '자동 (' + (vw.originText || '미확인') + ({ st: ', Shiptrail 출항 기록', track: ', 항적 기준', vf: ', VesselFinder 기록', hint: ', 이관값·갱신 전' }[vw.originInfo && vw.originInfo.kind] || '') + ')') + '</select></div>' +
+      '<div class="row"><label>출항지</label><select id="selOrigin">' + portOptions(v.originUser ? v.originPortId : '', '자동 (' + (vw.originText || '미확인') + ({ mo: ', Maritime Optima 출항 기록', st: ', Shiptrail 출항 기록', track: ', 항적 기준', vf: ', VesselFinder 기록', hint: ', 이관값·갱신 전' }[vw.originInfo && vw.originInfo.kind] || '') + ')') + '</select></div>' +
       '<div class="row"><label>목적지</label><select id="selDest">' + portOptions(v.destPortId, '자동 (AIS 목적지: ' + ((v.voyage && v.voyage.destText) || '미확인') + ')') + '</select></div>' +
       '<h4>위치 직접 입력</h4>' +
       '<p class="hint">대리점 통보나 Wingo 화면의 좌표를 옮겨 적으면 실측으로 기록됩니다. 예: 33.0287 / 126.6602</p>' +
@@ -421,7 +421,7 @@
       '<div class="row"><button class="btn ghost" type="button" id="csAdd">소스 추가</button></div>' +
       '<h4>기본 조회 소스</h4>' +
       '<p class="hint">① Shiptrail(무료·키 없음: 위치·24시간 항적·직전 출항항과 출항 시각·목적지·ETA, 연안 수신이라 먼 바다에서는 끊김) ② Wingo API(키를 넣었을 때: 더 최신 위치) ' +
-      '③ VesselFinder 상세(직전 항만·출항 시각·AIS ETA 보충) ④ 여수항도선사회 도선예보(목적지가 여수·광양일 때). ' +
+      '③ VesselFinder 상세(직전 항만·출항 시각·AIS ETA 보충) ＋ Maritime Optima 공개 페이지(중국 등 다른 소스가 놓친 출항 기록 보충) ④ 여수항도선사회 도선예보(목적지가 여수·광양일 때). ' +
       '모두 갱신 버튼을 눌렀을 때만 읽으며 상시 수신은 없습니다. 위치는 소스별로 모아 두고 수신 시각이 가장 최신인 값을 현재 위치로 씁니다.</p>' +
       '<div class="row"><button class="btn ghost" type="button" id="openPortmis">PORT-MIS 선박입출항현황 열기</button></div>' +
       '<h4>백업</h4>' +

@@ -600,3 +600,29 @@ test('실측 사이 선: 육지를 가로지르지 않고 바다로 돌아가며
   // 난징 → 장자강: 바다로 나가지 않고 강을 따라간다
   assert.ok(R.toPort([32.15, 118.85], R.portById('zhangjiagang')).every((q) => q[1] < 121));
 });
+
+test('WOO GUM 실제 값(2026-12-28): VF 는 인천(12/19)에 멈춰 있어도 Maritime Optima 의 톈진 출항을 쓴다', () => {
+  const now = Date.UTC(2026, 11, 27, 21, 5);
+  const v = S.newVessel({ name: 'WOO GUM', imo: '9299226' }); v.mmsi = '440637000';
+  assert.equal(P.moUrl(v), 'https://maritimeoptima.com/public/vessels/pages/imo:9299226/mmsi:440637000/WOO_GUM.html');
+  const page = 'WOOGUM\nIMO 9299226\nIt left Tianjin Xingang on 27th Dec 01:34 UTC. Last AIS update received 27 Dec 2026, 20:55 UTC.\nCurrent voyage\nDeparted\n\nTianjin Xingang, cn\n\n27 Dec 2026, 01:34 UTC\nDestination\nYeosu, kr\nLast AIS update\n27 Dec 2026, 20:55 UTC\nStatus\nUnder way using engine';
+  const d = P.parseMaritimeOptima({ title: 'WOOGUM', text: page }, v, now);
+  assert.equal(d.fromText, 'Tianjin Xingang, cn');
+  assert.equal(d.fromTs, Date.UTC(2026, 11, 27, 1, 34));
+  assert.equal(d.posTs, Date.UTC(2026, 11, 27, 20, 55));
+  // 블록 배치가 달라도 문장에서 읽는다 / 입항 중이면 출항 기록 없음 / 다른 배 화면은 거부
+  assert.equal(P.parseMaritimeOptima({ text: 'IMO 9299226 Current voyage It left Yeosu on 26th Dec 01:44 UTC.' }, v, now).fromTs, Date.UTC(2026, 11, 26, 1, 44));
+  assert.equal(P.parseMaritimeOptima({ text: 'IMO 9299226\nX is in Ulsan.\nLast AIS update\n27 Dec 2026, 21:00 UTC\nArrived 25th Dec 18:28 UTC, still in port' }, v, now).fromText, '');
+  assert.equal(P.parseMaritimeOptima({ text: 'IMO 1111111 Current voyage' }, v, now).ok, false);
+  v.voyage = { destText: 'KR YSU', lastPortText: 'Incheon Anch., Korea', atdTs: Date.UTC(2026, 11, 19, 20, 15), moFrom: { text: d.fromText, ts: d.fromTs } };
+  v.fixes.push({ t: Date.UTC(2026, 11, 19, 20, 21), lat: 37.377, lon: 126.538, sog: 9.7, cog: 216, src: 'vf' });
+  v.fixes.push({ t: Date.UTC(2026, 11, 27, 18, 38), lat: 38.25, lon: 120.9, sog: 10, cog: 110, src: 'wingo' });
+  const vw = E.view(v, now);
+  assert.equal(vw.origin.id, 'tianjin'); assert.equal(vw.originInfo.kind, 'mo'); assert.equal(vw.originStale, null);
+  assert.equal(vw.dest.id, 'yeosu');
+  assert.ok(vw.progress > 0.15 && vw.progress < 0.45, String(vw.progress));
+  assert.ok(vw.pastEst.concat(vw.pastTrack).every((q) => q[1] < 121.5), '인천 쪽으로 선이 가면 안 됨');
+  // 다른 소스가 더 최근 출항을 잡으면 그쪽을 쓴다
+  v.voyage.atdTs = Date.UTC(2026, 11, 28, 20, 0); v.voyage.lastPortText = 'Dalian, China';
+  assert.equal(E.view(v, now).origin.id, 'dalian');
+});
