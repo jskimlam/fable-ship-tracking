@@ -98,14 +98,14 @@
   function renderVoy(vw) {
     if (!vw || (!vw.originText && !vw.destText)) { $('voy').innerHTML = ''; return; }
     var pct = Math.round((vw.progress || 0) * 100);
-    var atd = vw.originTs ? (vw.originTsEst ? '약 ' : '') + U.fmtKst(vw.originTs) + ' 출항' + (vw.originTsEst ? '(항적 추정)' : '') : '출항지';
+    var atd = vw.originTs ? (vw.originTsEst ? '약 ' : '') + U.fmtKst(vw.originTs) + ' 출항' + (vw.originTsEst ? '(항적 추정)' : '') : vw.originStale ? '이전 기록 ' + vw.originStale.text + ' ' + U.fmtKst(vw.originStale.ts) : '출항지';
     $('voy').innerHTML =
       '<div class="voy-ends"><div><small>' + U.esc(atd) + '</small><b>' + U.esc(vw.originText || '미확인') + '</b></div>' +
       '<div><small>' + (vw.eta ? U.esc(vw.eta.label) + ' ' + U.fmtKst(vw.eta.ts) : '목적지') + '</small><b>' + U.esc(vw.destText || '미확인') + '</b></div></div>' +
       '<div class="voy-bar"><i class="end o"></i><i class="end d"></i><div class="done" style="width:' + pct + '%"></div>' +
       '<div class="ship" style="left:' + pct + '%">' + M.shipSvg(vw.cur && vw.cur.est ? '#ffc24d' : '#35d0ff') + '</div></div>' +
       '<div class="voy-meta"><span>항해 <b class="num">' + U.num(vw.sailedNm, 0) + '</b> 해리</span>' +
-      '<span>' + (vw.cur && vw.cur.est ? '추정 위치 기준 ' : '') + '<b class="num">' + pct + '%</b></span>' +
+      '<span>' + (vw.cur && vw.cur.est ? '추정 위치 기준 ' : '') + '<b class="num">' + (vw.progress == null ? '-' : pct + '%') + '</b></span>' +
       '<span>잔여 <b class="num">' + U.num(vw.remainNm, 0) + '</b> 해리</span></div>';
   }
 

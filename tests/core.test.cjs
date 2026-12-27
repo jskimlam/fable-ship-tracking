@@ -559,3 +559,44 @@ test('항해정보 합치기: 위치가 더 최신인 소스의 목적지·ETA �
     assert.equal(E.destPort(v, Date.now()).id, 'pyeongtaek');
   });
 });
+
+test('목적지 코드: 선원이 비표준으로 적는 KR YSU 도 여수·광양으로 읽는다', () => {
+  ['KR YSU', 'KRYSU', 'YSU', 'KR YOS', 'CN DLC > KR YSU'].forEach((s) => assert.equal(R.matchPort(s).id, 'yeosu', s));
+});
+
+test('WOO GUM 사례: 출항 기록이 낡았으면 옛 출항지에서 선을 긋지 않고, 목적지까지 항로·잔여 거리는 나온다', () => {
+  const now = Date.UTC(2026, 11, 27, 19, 4);
+  const mk = (atd) => {
+    const v = S.newVessel({ name: 'TEST TANKER', imo: '1234567' });
+    v.fixes.push({ t: now - 26 * 6e4, lat: 38.25, lon: 120.9, sog: 10, cog: 110, src: 'wingo' });
+    v.voyage = { destText: 'KR YSU', lastPortText: 'Incheon, Korea', atdTs: atd };
+    return E.view(v, now);
+  };
+  const old = mk(Date.UTC(2026, 11, 19, 20, 15));         // 8일 전 출항 → 평균 1.5노트
+  assert.equal(old.dest.id, 'yeosu');
+  assert.ok(old.originStale && old.originStale.kn < 3);
+  assert.equal(old.origin, null);
+  assert.equal(old.pastEst.length, 0);
+  assert.equal(old.progress, null);
+  assert.ok(old.remainNm > 400 && old.remainNm < 650, String(old.remainNm));
+  assert.equal(old.eta.kind, 'calc');
+  const ok = mk(now - 30 * 36e5);                         // 정상 항차는 그대로
+  assert.equal(ok.originStale, null);
+  assert.equal(ok.origin.id, 'incheon');
+});
+
+test('실측 사이 선: 육지를 가로지르지 않고 바다로 돌아가며, 같은 강 안은 물길을 따른다', () => {
+  // 산둥 반도 북쪽 → 남쪽 (직선은 반도를 관통)
+  const p = R.trackPath([37.9, 120.8], [36.0, 121.0]);
+  assert.ok(p.length > 2 && R.landNm(p) < 1.5, '육지 ' + R.landNm(p));
+  // 한반도 서쪽 → 동쪽
+  const k = R.trackPath([36.6, 125.8], [36.2, 129.8]);
+  assert.ok(R.landNm(k) < 1.5, '육지 ' + R.landNm(k));
+  // 바다만 지나면 그대로 직선
+  assert.equal(R.trackPath([35.0, 124.0], [35.5, 124.2]).length, 2);
+  // 롄윈강 → 난징: 거리만 가깝다고 내륙으로 직진하지 않는다
+  const n = R.toPort([34.75, 119.45], R.portById('nanjing'));
+  assert.ok(n.some((q) => q[1] > 122), '장강 하구를 거쳐야 함');
+  // 난징 → 장자강: 바다로 나가지 않고 강을 따라간다
+  assert.ok(R.toPort([32.15, 118.85], R.portById('zhangjiagang')).every((q) => q[1] < 121));
+});
